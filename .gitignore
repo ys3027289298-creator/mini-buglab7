@@ -1,3 +1,13 @@
 build/
 *.o
 *.d
+
+# ioprio_system 运行期产物（数据库 / 日志 / 生成的 1MiB 读文件）
+__pycache__/
+*.pyc
+ioprio_system/data/
+ioprio_system/data_alt/
+
+# 验收脚本运行期目录保留记录文本，但不入库二进制库与临时文件
+artifacts/acceptance/runtime/
+artifacts/acceptance/.*/

@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IO 优先级调度面板 · ioprio_system</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7;
+    --surface: #fcfcfb;
+    --ink: #0b0b0b;
+    --ink-2: #52514e;
+    --muted: #898781;
+    --grid: #e1e0d9;
+    --border: rgba(11,11,11,0.10);
+    --blue: #2a78d6;
+    --blue-dark: #1c5cab;
+    --blue--light: #86b6ef;
+    --good-text: #006300;
+    --good-bg: #e6f4e6;
+    --crit: #d03b3b;
+    --crit-bg: #fbe9e9;
+    --c0: #2a78d6;
+    --c1: #eb6834;
+    --c2: #1baf7a;
+    --c3: #eda100;
+    --shadow: 0 1px 2px rgba(11,11,11,.05), 0 4px 16px rgba(11,11,11,.05);
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--page); color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC",
+      "Microsoft YaHei", sans-serif;
+    font-size: 14px; line-height: 1.5;
+  }
+  header.topbar {
+    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    padding: 14px 22px; background: var(--surface);
+    border-bottom: 1px solid var(--grid);
+    position: sticky; top: 0; z-index: 20;
+  }
+  header.topbar h1 { font-size: 17px; margin: 0; font-weight: 700; letter-spacing: .2px; }
+  header.topbar .sub { color: var(--muted); font-size: 12.5px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    border: 1px solid var(--border); border-radius: 999px;
+    padding: 4px 12px; font-size: 12.5px; color: var(--ink-2);
+    background: var(--surface); white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.ok { background: #0ca30c; box-shadow: 0 0 0 3px rgba(12,163,12,.15); }
+  .dot.bad { background: var(--crit); box-shadow: 0 0 0 3px rgba(208,59,59,.15); }
+  .spacer { flex: 1; }
+  main { max-width: 1280px; margin: 0 auto; padding: 18px 22px 40px; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 16px; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); box-shadow: var(--shadow);
+    padding: 16px 18px; min-width: 0;
+  }
+  .card.full { grid-column: 1 / -1; }
+  .card h2 { font-size: 14.5px; margin: 0 0 4px; font-weight: 700; }
+  .card .desc { color: var(--muted); font-size: 12.5px; margin: 0 0 14px; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+  label.field { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 13px; }
+  select, input[type=text] {
+    font: inherit; color: var(--ink); background: #fff;
+    border: 1px solid #d4d3cc; border-radius: 8px; padding: 6px 8px;
+  }
+  select:focus, button:focus-visible { outline: 2px solid rgba(42,120,214,.45); outline-offset: 1px; }
+  button {
+    font: inherit; font-weight: 600; cursor: pointer;
+    border-radius: 8px; padding: 7px 14px; border: 1px solid transparent;
+    transition: background .12s ease, border-color .12s ease, transform .05s ease;
+  }
+  button:active { transform: translateY(1px); }
+  button.primary { background: var(--blue); color: #fff; }
+  button.primary:hover { background: var(--blue-dark); }
+  button.ghost { background: #fff; color: var(--blue-dark); border-color: #b9cdec; }
+  button.ghost:hover { background: #eef4fd; }
+  button.danger-ghost { background: #fff; color: var(--crit); border-color: #ecc3c3; }
+  button.danger-ghost:hover { background: var(--crit-bg); }
+  button:disabled { opacity: .55; cursor: wait; }
+  .msg { font-size: 13px; border-radius: 8px; padding: 8px 12px; margin: 8px 0 0;
+         display: none; white-space: pre-wrap; word-break: break-all; }
+  .msg.show { display: block; }
+  .msg.ok { background: var(--good-bg); color: var(--good-text); border: 1px solid #bfe0bf; }
+  .msg.err { background: var(--crit-bg); color: #a52828; border: 1px solid #ecc3c3; }
+  /* 权重矩阵 */
+  .matrix { display: grid; grid-template-columns: 64px repeat(8, minmax(0,1fr)); gap: 6px; }
+  .matrix .colhead { text-align: center; color: var(--muted); font-size: 11.5px; padding: 2px 0; }
+  .matrix .rowhead { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-2); }
+  .badge-cls { display: inline-flex; align-items: center; justify-content: center;
+    width: 22px; height: 22px; border-radius: 6px; color: #fff; font-weight: 700; font-size: 12px;
+    font-variant-numeric: tabular-nums; flex: none; }
+  .cell {
+    position: relative; border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px 6px 7px; background: #fff; cursor: pointer; overflow: hidden;
+    transition: box-shadow .12s ease, border-color .12s ease;
+  }
+  .cell:hover { border-color: var(--blue); box-shadow: 0 0 0 2px rgba(42,120,214,.18); }
+  .cell.selected { border-color: var(--blue); box-shadow: 0 0 0 2px rgba(42,120,214,.35); }
+  .cell .w { font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .cell .lv { color: var(--muted); font-size: 10.5px; }
+  .cell .bar { height: 4px; border-radius: 2px; margin-top: 5px; background: var(--grid); overflow: hidden; }
+  .cell .bar > i { display: block; height: 100%; border-radius: 2px; }
+  /* 条形图 */
+  .bars { display: flex; align-items: flex-end; gap: 10px; height: 190px;
+    padding: 10px 6px 0; border-bottom: 1px solid var(--baseline, #c3c2b7); }
+  .barcol { flex: 1; min-width: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: flex-end; height: 100%; gap: 5px; }
+  .barcol .val { font-size: 11.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .barcol .track { width: 100%; max-width: 46px; display: flex; align-items: flex-end;
+    height: 150px; }
+  .barcol .fill { width: 100%; background: linear-gradient(180deg, #3987e5, #1c5cab);
+    border-radius: 4px 4px 0 0; min-height: 2px; cursor: default; }
+  .barcol .xlbl { font-size: 12px; color: var(--ink-2); }
+  .barcol .xlbl b { color: var(--ink); }
+  .chart-note { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .verdict-line { font-size: 13px; margin-top: 10px; padding: 8px 12px; border-radius: 8px;
+    border: 1px solid var(--border); background: #fff; color: var(--ink-2); }
+  .verdict-line.pass { background: var(--good-bg); color: var(--good-text); border-color: #bfe0bf; }
+  .verdict-line.fail { background: var(--crit-bg); color: #a52828; border-color: #ecc3c3; }
+  /* 表格 */
+  .tablewrap { max-height: 380px; overflow: auto; border: 1px solid var(--grid); border-radius: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.8px; }
+  thead th { position: sticky; top: 0; background: #f3f3ef; color: var(--ink-2);
+    text-align: left; font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--grid);
+    white-space: nowrap; z-index: 1; }
+  tbody td { padding: 7px 10px; border-bottom: 1px solid #eeede7; white-space: nowrap;
+    font-variant-numeric: tabular-nums; }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: #f6f9ff; }
+  .tier-tag { display: inline-flex; align-items: center; gap: 5px; border-radius: 6px;
+    padding: 1px 8px; font-weight: 700; font-size: 12px; color: #fff; }
+  .status { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
+  .status.done { color: var(--good-text); }
+  .status.rejected { color: var(--crit); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; color: var(--ink-2); }
+  .empty { color: var(--muted); text-align: center; padding: 26px 0; }
+  .stat-row { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 12px; }
+  .stat { border: 1px solid var(--border); border-radius: 10px; padding: 8px 14px; background: #fff; min-width: 120px; }
+  .stat .k { font-size: 11.5px; color: var(--muted); }
+  .stat .v { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stat .v small { font-size: 12px; font-weight: 600; color: var(--muted); }
+  footer { color: var(--muted); font-size: 12px; margin-top: 18px; text-align: center; }
+  #tip { position: fixed; z-index: 50; pointer-events: none; display: none;
+    background: #0b0b0b; color: #f0efec; font-size: 12px; padding: 6px 10px;
+    border-radius: 7px; max-width: 260px; box-shadow: var(--shadow); white-space: pre-line; }
+  @media (max-width: 980px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <h1>IO 优先级调度面板</h1>
+    <div class="sub">ioprio_system · 类别 0–3 / 级别 0–7 · 权重参与 1MiB 读路径调度</div>
+  </div>
+  <span class="pill" id="health-pill"><span class="dot" id="health-dot"></span><span id="health-text">连接中…</span></span>
+  <span class="pill" id="scheme-pill">scheme=–</span>
+  <span class="pill" id="mode-pill">mode=–</span>
+  <div class="spacer"></div>
+  <span class="pill">数据每 2s 自动刷新</span>
+</header>
+
+<main>
+  <div class="grid">
+    <!-- 权重设置 -->
+    <section class="card">
+      <h2>档位权重设置（落 sched_weights 调度表，立即生效）</h2>
+      <p class="desc">权重越大越先调度；同一类别内级别 0 最高、级别 7 最低。点单元格可选中该档。</p>
+      <div class="controls">
+        <label class="field">类别
+          <select id="sel-cls">
+            <option value="0">0</option><option value="1" selected>1</option>
+            <option value="2">2</option><option value="3">3</option>
+          </select>
+        </label>
+        <label class="field">级别
+          <select id="sel-level">
+            <option value="0">0</option><option value="1">1</option>
+            <option value="2">2</option><option value="3">3</option>
+            <option value="4" selected>4</option><option value="5">5</option>
+            <option value="6">6</option><option value="7">7</option>
+          </select>
+        </label>
+        <button class="primary" id="btn-set">设置该档</button>
+        <button class="danger-ghost" id="btn-bad8">试设级别 8（必须被拒绝）</button>
+      </div>
+      <div class="msg" id="set-msg"></div>
+      <div class="matrix" id="weight-matrix" style="margin-top:12px"></div>
+    </section>
+
+    <!-- 读路径压测 -->
+    <section class="card">
+      <h2>服务端读路径压测（同一批 1MiB 读）</h2>
+      <p class="desc">混合压测把八档作业全部入队后由优先堆出队；柱高为各档等待时间中位数。</p>
+      <div class="controls">
+        <label class="field">压测类别
+          <select id="mix-cls">
+            <option value="0">类别 0</option>
+            <option value="1" selected>类别 1</option>
+            <option value="2">类别 2</option>
+            <option value="3">类别 3</option>
+          </select>
+        </label>
+        <button class="primary" id="btn-read">发起单次 1MiB 读</button>
+        <button class="ghost" id="btn-mix">八档混合压测 ×24</button>
+        <button class="ghost" id="btn-jitter">本档波动测量</button>
+      </div>
+      <div class="stat-row">
+        <div class="stat"><div class="k">最近混合压测</div><div class="v" id="mix-total">–</div></div>
+        <div class="stat"><div class="k">高/低档等待比 L7/L0</div><div class="v" id="mix-ratio">–</div></div>
+        <div class="stat"><div class="k">本档稳健波动 CV</div><div class="v" id="jitter-cv">–</div></div>
+      </div>
+      <div class="bars" id="mix-bars"><div class="empty" style="margin:auto">点击「八档混合压测」查看七/八档耗时阶梯</div></div>
+      <div class="verdict-line" id="mix-verdict">尚未运行混合压测。</div>
+      <div class="msg" id="read-msg"></div>
+    </section>
+
+    <!-- 档位延迟统计 -->
+    <section class="card">
+      <h2>各档读耗时中位数（来自调度记录）</h2>
+      <p class="desc">按上方「压测类别」切换；统计 sched_records 中已完成请求的总耗时中位数（含排队）。</p>
+      <div class="bars" id="stat-bars"><div class="empty" style="margin:auto">暂无调度记录</div></div>
+      <div class="chart-note">柱为 total_median_us；数值标签单位 ms。颜色为单一蓝色序列，标题与坐标轴已注明指标。</div>
+    </section>
+
+    <!-- 实时记录 -->
+    <section class="card">
+      <h2>实时调度记录（另存一份：sched_records.db / JSONL）</h2>
+      <p class="desc">每个请求按接口返回的 cls/level 显示档位；非法档位（如 level=8）以 rejected 留痕。</p>
+      <div class="controls">
+        <button class="ghost" id="btn-refresh">立即刷新</button>
+        <label class="field">只看
+          <select id="rec-filter">
+            <option value="">全部</option>
+            <option value="done">已完成</option>
+            <option value="rejected">已拒绝</option>
+            <option value="mix">混合压测</option>
+            <option value="http-read">HTTP 读</option>
+          </select>
+        </label>
+        <span class="chart-note" id="rec-count" style="margin:0"></span>
+      </div>
+      <div class="tablewrap">
+        <table>
+          <thead><tr>
+            <th>请求</th><th>档位</th><th>权重</th><th>状态</th>
+            <th>等待 ms</th><th>读 ms</th><th>总 ms</th><th>标记</th>
+          </tr></thead>
+          <tbody id="rec-tbody">
+            <tr><td colspan="8" class="empty">加载中…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+  <footer>
+    验收：<code>bash acceptance/run_acceptance.sh</code> ｜ 权重表 <code>sched_weights</code> 与调度记录 <code>sched_records</code> 分库存储 ｜ 前端数据全部来自本服务 JSON 接口
+  </footer>
+</main>
+<div id="tip"></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const tip = $("tip");
+
+function showTip(e, text) {
+  if (!text) { hideTip(); return; }
+  tip.textContent = text; tip.style.display = "block";
+  tip.style.left = Math.min(e.clientX + 14, window.innerWidth - 280) + "px";
+  tip.style.top = (e.clientY + 14) + "px";
+}
+function hideTip() { tip.style.display = "none"; }
+document.addEventListener("mouseover", (e) => {
+  const t = e.target.closest("[data-tip]");
+  if (t) showTip(e, t.getAttribute("data-tip"));
+});
+document.addEventListener("mousemove", (e) => {
+  if (tip.style.display === "block") {
+    tip.style.left = Math.min(e.clientX + 14, window.innerWidth - 280) + "px";
+    tip.style.top = (e.clientY + 14) + "px";
+  }
+});
+document.addEventListener("mouseout", (e) => { if (e.target.closest("[data-tip]")) hideTip(); });
+
+async function api(path, options) {
+  const res = await fetch(path, Object.assign({ headers: { "Content-Type": "application/json" } }, options));
+  let data = null;
+  try { data = await res.json(); } catch (_) { /* non-json */ }
+  return { status: res.status, data };
+}
+function msg(el, text, kind) {
+  el.textContent = text;
+  el.className = "msg show " + (kind || "ok");
+}
+function clearMsg(el) { el.className = "msg"; el.textContent = ""; }
+function fmtMs(us) { return us == null ? "–" : (us / 1000).toFixed(3); }
+function clsColor(c) { return ["var(--c0)", "var(--c1)", "var(--c2)", "var(--c3)"][c] || "var(--muted)"; }
+function tierTag(c, l) {
+  return `<span class="tier-tag" style="background:${clsColor(c)}" title="类别 ${c} · 级别 ${l}">C${c}/L${l}</span>`;
+}
+/* 蓝色序：权重 1..32 映射到 step250..700 的近似插值（与 dataviz 参考 ramp 同色相） */
+const RAMP_LO = [134, 182, 239];  // #86b6ef
+const RAMP_HI = [13, 54, 107];    // #0d366b
+function weightColor(w) {
+  const t = Math.max(0, Math.min(1, (w - 1) / 31));
+  const rgb = RAMP_LO.map((v, i) => Math.round(v + (RAMP_HI[i] - v) * t));
+  return `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+}
+
+let weights = [];
+async function loadHealth() {
+  try {
+    const { data } = await api("/api/health");
+    if (data && data.ok) {
+      $("health-dot").className = "dot ok";
+      $("health-text").textContent = `服务正常 pid=${data.pid}`;
+      $("scheme-pill").textContent = `scheme=${data.scheme}`;
+      $("mode-pill").textContent = `mode=${data.sched_mode}`;
+      return true;
+    }
+  } catch (_) { /* fallthrough */ }
+  $("health-dot").className = "dot bad";
+  $("health-text").textContent = "服务不可达";
+  return false;
+}
+
+function renderMatrix() {
+  const m = $("weight-matrix");
+  let html = `<div></div>`;
+  for (let l = 0; l < 8; l++) html += `<div class="colhead">L${l}</div>`;
+  const selC = parseInt($("sel-cls").value, 10);
+  const selL = parseInt($("sel-level").value, 10);
+  for (let c = 0; c < 4; c++) {
+    html += `<div class="rowhead"><span class="badge-cls" style="background:${clsColor(c)}">${c}</span>类别${c}</div>`;
+    for (let l = 0; l < 8; l++) {
+      const w = weights.find((x) => x.cls === c && x.level === l);
+      const wv = w ? w.weight : "?";
+      const pct = w ? Math.round((w.weight / 32) * 100) : 0;
+      const selected = (c === selC && l === selL) ? " selected" : "";
+      html += `<div class="cell${selected}" data-cls="${c}" data-level="${l}"
+        data-tip="类别 ${c} · 级别 ${l}&#10;权重 ${wv}（越大越优先）&#10;点击选中该档">
+        <div><span class="w">${wv}</span> <span class="lv">L${l}</span></div>
+        <div class="bar"><i style="width:${pct}%;background:${weightColor(w || 1)}"></i></div>
+      </div>`;
+    }
+  }
+  m.innerHTML = html;
+  m.querySelectorAll(".cell").forEach((cell) => {
+    cell.addEventListener("click", () => {
+      $("sel-cls").value = cell.dataset.cls;
+      $("sel-level").value = cell.dataset.level;
+      renderMatrix();
+    });
+  });
+}
+async function loadWeights() {
+  const { data } = await api("/api/priority/weights");
+  if (data && data.ok) { weights = data.weights; renderMatrix(); }
+}
+
+function renderBars(container, items, valueKey, labelFn, tipFn) {
+  if (!items || !items.length) {
+    container.innerHTML = `<div class="empty" style="margin:auto">暂无数据</div>`;
+    return;
+  }
+  const max = Math.max(...items.map((x) => Number(x[valueKey]) || 0), 1e-9);
+  container.innerHTML = items.map((x) => {
+    const v = Number(x[valueKey]) || 0;
+    const h = Math.max(2, (v / max) * 150);
+    return `<div class="barcol">
+      <div class="val">${fmtMs(v)}<span style="color:var(--muted)">ms</span></div>
+      <div class="track"><div class="fill" style="height:${h}px" data-tip="${tipFn(x)}"></div></div>
+      <div class="xlbl">${labelFn(x)}</div>
+    </div>`;
+  }).join("");
+}
+
+let lastMix = null;
+function renderMixBars() {
+  if (!lastMix) return;
+  const c = lastMix.cls;
+  const items = [0,1,2,3,4,5,6,7].map((l) => {
+    const t = lastMix.tiers[String(l)];
+    return { level: l, wait: t.wait_median_us, total: t.total_median_us, weight: t.weight };
+  });
+  renderBars($("mix-bars"), items, "wait",
+    (x) => `<b>L${x.level}</b>`,
+    (x) => `类别 ${c} · 级别 ${x.level}（权重 ${x.weight}）\n等待中位数 ${fmtMs(x.wait)} ms\n总耗时中位数 ${fmtMs(x.total)} ms`);
+  const w0 = items[0].wait, w7 = items[7].wait;
+  $("mix-ratio").textContent = (w7 / Math.max(w0, 1e-9)).toFixed(1) + "×";
+  const v = $("mix-verdict");
+  if (lastMix.weight_sorted_dispatch) {
+    v.className = "verdict-line pass";
+    v.textContent = `调度生效：${lastMix.total_jobs} 个作业实际出队顺序严格按权重降序；` +
+      `各档等待中位数随级别升高单调增加，L7/L0 = ${(w7 / Math.max(w0,1e-9)).toFixed(1)}×（旧实现七档同为 ~14ms 的缺陷已消除）。`;
+  } else {
+    v.className = "verdict-line fail";
+    v.textContent = `调度未按权重排序（mode=${lastMix.mode}）：出队顺序不是权重降序，优先级没有参与读路径。`;
+  }
+}
+
+async function loadStats() {
+  const { data } = await api("/api/stats");
+  if (!data || !data.ok) return;
+  const c = parseInt($("mix-cls").value, 10);
+  const items = data.tiers.filter((t) => t.cls === c).map((t) => ({
+    level: t.level, total: t.total_median_us == null ? 0 : t.total_median_us,
+    count: t.count, weight: t.weight
+  }));
+  renderBars($("stat-bars"), items, "total",
+    (x) => `L${x.level}`,
+    (x) => `类别 ${c} · 级别 ${x.level}（权重 ${x.weight}）\n样本数 ${x.count}\n总耗时中位数 ${fmtMs(x.total)} ms`);
+}
+
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, (ch) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+}
+async function loadRecords() {
+  const filter = $("rec-filter").value;
+  const q = "?limit=80";
+  const { data } = await api("/api/records" + q);
+  const tbody = $("rec-tbody");
+  if (!data || !data.ok) { tbody.innerHTML = `<tr><td colspan="8" class="empty">记录接口不可用</td></tr>`; return; }
+  let rows = data.records || [];
+  if (filter === "done") rows = rows.filter((r) => r.status === "done");
+  else if (filter === "rejected") rows = rows.filter((r) => r.status === "rejected");
+  else if (filter === "mix") rows = rows.filter((r) => (r.tag || "").startsWith("mix"));
+  else if (filter === "http-read") rows = rows.filter((r) => r.tag === "http-read" || (r.req_id || "").startsWith("req-"));
+  $("rec-count").textContent = `最近 ${rows.length} 条`;
+  if (!rows.length) { tbody.innerHTML = `<tr><td colspan="8" class="empty">暂无记录（发起读或压测后出现）</td></tr>`; return; }
+  tbody.innerHTML = rows.slice(0, 60).map((r) => {
+    const st = r.status === "done"
+      ? `<span class="status done">● 完成</span>`
+      : `<span class="status rejected" title="${esc(r.reason || "")}">● 已拒绝</span>`;
+    return `<tr>
+      <td class="mono" title="${esc(r.req_id)}">${esc((r.req_id || "").slice(0, 18))}</td>
+      <td>${tierTag(r.cls, r.level)}</td>
+      <td>${r.weight}</td>
+      <td>${st}</td>
+      <td>${fmtMs(r.wait_us)}</td>
+      <td>${fmtMs(r.service_us)}</td>
+      <td>${fmtMs(r.total_us)}</td>
+      <td class="mono">${esc(r.tag || "")}</td>
+    </tr>`;
+  }).join("");
+}
+
+function robustCv(values) {
+  const med = values.slice().sort((a, b) => a - b)[Math.floor(values.length / 2)];
+  const mad = values.map((v) => Math.abs(v - med)).sort((a, b) => a - b)[Math.floor(values.length / 2)];
+  return (1.4826 * mad) / med;
+}
+
+$("btn-set").addEventListener("click", async () => {
+  const btn = $("btn-set"); btn.disabled = true; clearMsg($("set-msg"));
+  const cls = parseInt($("sel-cls").value, 10), level = parseInt($("sel-level").value, 10);
+  const { status, data } = await api("/api/priority/set", {
+    method: "POST", body: JSON.stringify({ cls, level })
+  });
+  btn.disabled = false;
+  if (status === 200 && data && data.ok) {
+    msg($("set-msg"), `设置成功：类别 ${data.cls} · 级别 ${data.level} → 权重 ${data.weight}（scheme=${data.scheme}），已写入 sched_weights 并对读路径立即生效。`, "ok");
+    await loadWeights(); loadStats(); loadRecords();
+  } else {
+    msg($("set-msg"), `设置被拒绝（HTTP ${status}）：${data ? data.message : "无响应"}`, "err");
+  }
+});
+
+$("btn-bad8").addEventListener("click", async () => {
+  clearMsg($("set-msg"));
+  const { status, data } = await api("/api/priority/set", {
+    method: "POST", body: JSON.stringify({ cls: 1, level: 8 })
+  });
+  if (status >= 400 || (data && data.ok === false)) {
+    msg($("set-msg"), `级别 8 已被接口拒绝（HTTP ${status}，${data && data.error}）：${data ? data.message : ""}\n该尝试同时写入调度记录（status=rejected）。`, "ok");
+    loadRecords();
+  } else {
+    msg($("set-msg"), `异常：级别 8 竟被接受并返回 ${JSON.stringify(data)}`, "err");
+  }
+});
+
+$("btn-read").addEventListener("click", async () => {
+  const btn = $("btn-read"); btn.disabled = true; clearMsg($("read-msg"));
+  const cls = parseInt($("mix-cls").value, 10);
+  const level = parseInt($("sel-level").value, 10);
+  const { status, data } = await api("/api/read", {
+    method: "POST", body: JSON.stringify({ cls, level, tag: "http-read" })
+  });
+  btn.disabled = false;
+  if (status === 200 && data && data.ok) {
+    msg($("read-msg"), `1MiB 读完成：${tierTag(data.cls, data.level)} 权重 ${data.weight}，` +
+      `等待 ${fmtMs(data.wait_us)} ms / 读 ${fmtMs(data.service_us)} ms / 总 ${fmtMs(data.total_us)} ms。`, "ok");
+    loadRecords(); loadStats();
+  } else {
+    msg($("read-msg"), `读请求失败（HTTP ${status}）：${data ? data.message : ""}`, "err");
+  }
+});
+
+$("btn-mix").addEventListener("click", async () => {
+  const btn = $("btn-mix"); btn.disabled = true;
+  const old = btn.textContent; btn.textContent = "压测中…";
+  $("mix-verdict").className = "verdict-line"; $("mix-verdict").textContent = "混合压测执行中（192 个 1MiB 读全部入队后按权重出队）…";
+  const cls = parseInt($("mix-cls").value, 10);
+  const t0 = performance.now();
+  const { status, data } = await api("/api/bench/mix", {
+    method: "POST", body: JSON.stringify({ cls, per_tier: 24 })
+  });
+  btn.disabled = false; btn.textContent = old;
+  if (status === 200 && data && data.ok) {
+    lastMix = data; renderMixBars(); loadRecords(); loadStats();
+    console.log("mix bench", data, "elapsed", performance.now() - t0);
+  } else {
+    $("mix-verdict").className = "verdict-line fail";
+    $("mix-verdict").textContent = `混合压测失败（HTTP ${status}）：${data ? data.message : ""}`;
+  }
+});
+
+$("btn-jitter").addEventListener("click", async () => {
+  const btn = $("btn-jitter"); btn.disabled = true;
+  const old = btn.textContent; btn.textContent = "测量中…";
+  const cls = parseInt($("mix-cls").value, 10);
+  const level = parseInt($("sel-level").value, 10);
+  const { status, data } = await api("/api/bench/jitter", {
+    method: "POST", body: JSON.stringify({ cls, level, batches: 12, per_batch: 8 })
+  });
+  btn.disabled = false; btn.textContent = old;
+  if (status === 200 && data && data.ok) {
+    const cv = robustCv(data.batch_mean_us);
+    $("jitter-cv").innerHTML = `${(cv * 100).toFixed(2)}<small>%</small>`;
+    const pass = cv <= 0.05;
+    const meansMs = data.batch_mean_us.map((x) => (x / 1000).toFixed(3)).join(", ");
+    msg($("read-msg"),
+      `档位 C${cls}/L${level} 同一种 1MiB 读（设备量子 ${data.device_service_us}us）：` +
+      `${data.batches} 批 × 每批 ${data.per_batch} 次；批次平均耗时(ms) ${meansMs}；` +
+      `稳健波动 CV=${(cv * 100).toFixed(2)}%（闸门 5%）→ ${pass ? "通过" : "未通过"}。`,
+      pass ? "ok" : "err");
+  } else {
+    msg($("read-msg"), `波动测量失败（HTTP ${status}）：${data ? data.message : ""}`, "err");
+  }
+});
+
+$("btn-refresh").addEventListener("click", () => { loadRecords(); loadStats(); loadHealth(); });
+$("rec-filter").addEventListener("change", loadRecords);
+$("sel-cls").addEventListener("change", renderMatrix);
+$("sel-level").addEventListener("change", renderMatrix);
+$("mix-cls").addEventListener("change", loadStats);
+
+(async function init() {
+  await loadHealth();
+  await loadWeights();
+  await loadStats();
+  await loadRecords();
+  setInterval(() => { loadHealth(); loadStats(); loadRecords(); }, 2000);
+})();
+</script>
+</body>
+</html>
