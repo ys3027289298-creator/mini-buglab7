@@ -5,7 +5,8 @@ int ino_alloc(itab_t *i) {
     return -1;
 }
 int ino_size(const itab_t *i, int no, long *out) {
-    /* 没判 no 范围，负数与超过 IN 的号直接下标 */
+    /* 先判号范围再下标，拒绝负数与超界号 */
+    if (no < 0 || no >= IN) return 0;
     if (!i->t[no].used) return 0;
     *out = i->t[no].size;
     return 1;

@@ -3,12 +3,13 @@ void q_init(qtab_t *q) { q->n = 0; }
 int q_charge(qtab_t *q, int uid, long bytes) {
     for (int i = 0; i < q->n; i++)
         if (q->e[i].uid == uid) {
-            /* 先加再判，超了不回滚，账越记越多 */
+            /* 先判再扣：超额直接拒绝，账目保持不变 */
+            if (bytes < 0 || q->e[i].used + bytes > q->e[i].limit) return 0;
             q->e[i].used += bytes;
-            if (q->e[i].used > q->e[i].limit) return 0;
             return 1;
         }
     if (q->n >= QR) return 0;
+    if (bytes < 0 || bytes > 1000) return 0;
     q->e[q->n].uid = uid; q->e[q->n].used = bytes; q->e[q->n].limit = 1000; q->n++;
     return 1;
 }

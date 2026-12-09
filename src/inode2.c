@@ -9,20 +9,28 @@ static unsigned h2(const char *s) {
     while (*s) h = h * 31u + (unsigned char)*s++;
     return h;
 }
+static unsigned bucket(const char *s) {
+    /* 取模对任意桶数都成立，不依赖桶数为 2 的幂 */
+    return h2(s) % I2B;
+}
 int i2_add(i2tab_t *t, const char *name, int ino) {
     if (t->used >= 64) return 0;
     int id = t->used++;
-    strncpy(t->e[id].name, name, 23);
+    memset(t->e[id].name, 0, sizeof(t->e[id].name));
+    /* 名字槽 24 字节，占满时无终止符，按固定宽度存取与比较 */
+    strncpy(t->e[id].name, name, sizeof(t->e[id].name));
     t->e[id].ino = ino;
-    /* 桶号用固定模八，但桶数与宏相同，取模写成了按位与七，只对 2 的幂成立 */
-    unsigned b = h2(name) & (I2B - 1);
+    unsigned b = bucket(name);
     t->e[id].next = t->head[b];
     t->head[b] = id;
     return 1;
 }
 int i2_find(const i2tab_t *t, const char *name) {
-    unsigned b = h2(name) & (I2B - 1);
+    char key[24];
+    memset(key, 0, sizeof(key));
+    strncpy(key, name, sizeof(key));
+    unsigned b = bucket(name);
     for (int i = t->head[b]; i >= 0; i = t->e[i].next)
-        if (!strcmp(t->e[i].name, name)) return t->e[i].ino;
+        if (!memcmp(t->e[i].name, key, sizeof(key))) return t->e[i].ino;
     return -1;
 }
