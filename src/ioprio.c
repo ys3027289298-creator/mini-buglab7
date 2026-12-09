@@ -1,6 +1,7 @@
 #include "ioprio.h"
 int ioprio_weight(int cls, int level) {
-    /* level 为八时左移越界；cls 为负时权重为负 */
+    /* 非法输入不参与位运算：cls 为负或 level 越界时左移/编码都没有定义良好的结果。 */
+    if (!ioprio_valid(cls, level)) return -1;
     return (cls << 8) | (8 - level);
 }
 int ioprio_valid(int cls, int level) {

@@ -6,8 +6,8 @@ int de2_add(dtab2_t *d, int ino) {
     return 1;
 }
 int de2_at(const dtab2_t *d, int i, int *ino) {
-    /* 用 i <= n 判，最后一项读到了 n 之外 */
-    if (i < 0 || i <= d->n) return 0;
+    /* 合法下标是 [0, n)，n 之外的位置读不到。 */
+    if (i < 0 || i >= d->n) return 0;
     *ino = d->ino[i];
     return 1;
 }
