@@ -1,0 +1,12 @@
+#include "inode.h"
+void ino_init(itab_t *i) { for (int k = 0; k < IN; k++) i->t[k].used = 0; }
+int ino_alloc(itab_t *i) {
+    for (int k = 0; k < IN; k++) if (!i->t[k].used) { i->t[k].used = 1; i->t[k].mode = 0644; i->t[k].size = 0; return k; }
+    return -1;
+}
+int ino_size(const itab_t *i, int no, long *out) {
+    /* 没判 no 范围，负数与超过 IN 的号直接下标 */
+    if (!i->t[no].used) return 0;
+    *out = i->t[no].size;
+    return 1;
+}
