@@ -7,5 +7,6 @@ int main(void) {
     int v = 0;
     printf("dirent2: at0=%d at1=%d at2=%d (at2 must be 0)\n",
            de2_at(&d, 0, &v), de2_at(&d, 1, &v), de2_at(&d, 2, &v));
+    de2_free(&d);
     return 0;
 }
